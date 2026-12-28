@@ -10,6 +10,31 @@ import { Product, Order } from './models.js';
 const app = express();
 app.use(helmet(), cors({ origin: process.env.CLIENT_URL }), express.json({ limit: '20kb' }));
 
+let mongoConnection;
+async function connectDatabase() {
+  if (mongoose.connection.readyState === 1) return;
+  if (!process.env.MONGODB_URI) throw new Error('MONGODB_URI is not configured');
+  if (!mongoConnection) {
+    mongoConnection = mongoose.connect(process.env.MONGODB_URI).catch(error => {
+      mongoConnection = null;
+      throw error;
+    });
+  }
+  await mongoConnection;
+}
+
+app.get('/', (req, res) => res.json({ status: 'ok', service: 'mutton-maharaja-api' }));
+app.get('/health', (req, res) => res.json({ status: 'ok', service: 'mutton-maharaja-api' }));
+app.use('/api/v1', async (req, res, next) => {
+  try {
+    await connectDatabase();
+    next();
+  } catch (error) {
+    console.error('Database connection failed:', error.message);
+    res.status(503).json({ message: 'Database is not configured or could not be reached.' });
+  }
+});
+
 app.get('/api/v1/products', async (req, res) =>
   res.json(await Product.find().sort('sortOrder name').lean()));
 
@@ -57,5 +82,5 @@ app.post('/api/v1/orders', rateLimit({ windowMs: 600000, limit: 10 }), async (re
 });
 
 app.use((err, req, res, next) => { console.error(err); res.status(500).json({ message: 'Something went wrong. Please try again or message us on WhatsApp.' }); });
-await mongoose.connect(process.env.MONGODB_URI);
-app.listen(process.env.PORT || 5000);
+if (process.env.VERCEL !== '1') app.listen(process.env.PORT || 5000);
+export default app;
